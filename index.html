@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moon</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #000; color: #eee;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center; padding: 2rem;
+  }
+  #glyph { font-size: clamp(6rem, 24vw, 14rem); line-height: 1; }
+  #phase { font-size: 1rem; opacity: 0.9; margin-top: 1.25rem; }
+  #moon-sign, #asc { font-size: 1.5rem; margin-top: 0.75rem; letter-spacing: 0.02em; }
+  #asc.muted { opacity: 0.4; font-size: 0.95rem; }
+  #meta { font-size: 0.75rem; opacity: 0.4; margin-top: 2rem; }
+  #err { color: #f88; font-size: 0.8rem; margin-top: 1rem; }
+</style>
+</head>
+<body>
+  <div id="glyph">·</div>
+  <div id="phase">loading…</div>
+  <div id="moon-sign"></div>
+  <div id="asc"></div>
+  <div id="meta"></div>
+  <div id="err"></div>
+
+<script type="module">
+import * as Astronomy from "https://esm.sh/astronomy-engine@2.1.19";
+
+const SIGNS = ["Aries","Taurus","Gemini","Cancer","Leo","Virgo","Libra","Scorpio","Sagittarius","Capricorn","Aquarius","Pisces"];
+const PHASES = [
+  ["New Moon","🌑"], ["Waxing Crescent","🌒"], ["First Quarter","🌓"], ["Waxing Gibbous","🌔"],
+  ["Full Moon","🌕"], ["Waning Gibbous","🌖"], ["Last Quarter","🌗"], ["Waning Crescent","🌘"],
+];
+
+const norm360 = d => ((d % 360) + 360) % 360;
+const signOf = lon => SIGNS[Math.floor(norm360(lon) / 30)];
+
+function moonPhase(date) {
+  const elong = Astronomy.MoonPhase(date);
+  const idx = Math.floor(norm360(elong + 22.5) / 45);
+  const ill = Astronomy.Illumination(Astronomy.Body.Moon, date);
+  return { name: PHASES[idx][0], glyph: PHASES[idx][1], illum: ill.phase_fraction };
+}
+
+function moonSign(date) {
+  return signOf(Astronomy.EclipticGeoMoon(date).lon);
+}
+
+function ascendantSign(date, lat, lng) {
+  const gstHours = Astronomy.SiderealTime(date);
+  const lstHours = ((gstHours + lng / 15) % 24 + 24) % 24;
+  const ramcDeg = lstHours * 15;
+  const r = ramcDeg * Math.PI / 180;
+  const eps = 23.4393 * Math.PI / 180;
+  const phi = lat * Math.PI / 180;
+  let asc = Math.atan2(-Math.cos(r), Math.sin(eps) * Math.tan(phi) + Math.cos(eps) * Math.sin(r)) * 180 / Math.PI;
+  asc = norm360(asc);
+  if (norm360(asc - ramcDeg) > 180) asc = norm360(asc + 180);
+  return signOf(asc);
+}
+
+function render(coords) {
+  const now = new Date();
+  const phase = moonPhase(now);
+  const moon = moonSign(now);
+
+  document.getElementById("glyph").textContent = phase.glyph;
+  document.getElementById("phase").textContent = `${phase.name} · ${(phase.illum * 100).toFixed(0)}% illuminated`;
+  document.getElementById("moon-sign").textContent = `Moon in ${moon}`;
+
+  const ascEl = document.getElementById("asc");
+  if (coords) {
+    ascEl.textContent = `${ascendantSign(now, coords.lat, coords.lng)} rising`;
+    ascEl.classList.remove("muted");
+    document.getElementById("meta").textContent =
+      `${now.toLocaleString()} · ${coords.lat.toFixed(2)}°, ${coords.lng.toFixed(2)}°`;
+  } else {
+    ascEl.textContent = "rising sign needs location";
+    ascEl.classList.add("muted");
+    document.getElementById("meta").textContent = now.toLocaleString();
+  }
+}
+
+if (!navigator.geolocation) {
+  render(null);
+} else {
+  navigator.geolocation.getCurrentPosition(
+    pos => render({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+    () => render(null),
+    { timeout: 8000, maximumAge: 60000 }
+  );
+}
+</script>
+</body>
+</html>
