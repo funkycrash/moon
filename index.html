@@ -20,6 +20,13 @@
   #moon { width: clamp(180px, 38vw, 320px); height: auto; display: block; }
   #moon .disc { fill: #15161a; stroke: #2a2c33; stroke-width: 0.5; }
   #moon .lit  { fill: #f4efe2; }
+  #wheel { width: clamp(220px, 42vw, 340px); height: auto; display: block; margin-top: 1.5rem; }
+  #wheel .ring   { fill: none; stroke: #2a2c33; stroke-width: 0.5; }
+  #wheel .tick   { stroke: #2a2c33; stroke-width: 0.4; }
+  #wheel .sign   { fill: #888; font-size: 9px; text-anchor: middle; dominant-baseline: central; }
+  #wheel .planet { fill: #f4efe2; font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+  #wheel .axis   { stroke: #5a5e6c; stroke-width: 0.7; }
+  #wheel .axis-label { fill: #777; font-size: 5.5px; letter-spacing: 0.05em; dominant-baseline: central; }
   #phase { font-size: 1rem; opacity: 0.9; margin-top: 1.5rem; }
   #moon-sign, #asc { font-size: 1.4rem; margin-top: 0.75rem; letter-spacing: 0.02em; }
   #meta { font-size: 0.72rem; opacity: 0.4; margin-top: 2rem; }
@@ -29,6 +36,17 @@
   <svg id="moon" viewBox="0 0 100 100" aria-label="moon phase">
     <circle class="disc" cx="50" cy="50" r="48"/>
     <path class="lit" d=""/>
+  </svg>
+  <svg id="wheel" viewBox="0 0 220 220" aria-label="natal chart for now">
+    <circle class="ring" cx="110" cy="110" r="92"/>
+    <circle class="ring" cx="110" cy="110" r="78"/>
+    <g id="wheel-ticks"></g>
+    <g id="wheel-signs"></g>
+    <g id="wheel-planets"></g>
+    <line class="axis" x1="10"  y1="110" x2="18"  y2="110"/>
+    <line class="axis" x1="110" y1="10"  x2="110" y2="18"/>
+    <text class="axis-label" x="3"   y="110" text-anchor="start">ASC</text>
+    <text class="axis-label" x="110" y="5"   text-anchor="middle">MC</text>
   </svg>
   <div id="phase">loading…</div>
   <div id="moon-sign"></div>
@@ -61,7 +79,7 @@ function moonSign(date) {
   return signOf(Astronomy.EclipticGeoMoon(date).lon);
 }
 
-function ascendantSign(date, lat, lng) {
+function ascendantDegree(date, lat, lng) {
   const gstHours = Astronomy.SiderealTime(date);
   const lstHours = ((gstHours + lng / 15) % 24 + 24) % 24;
   const ramcDeg = lstHours * 15;
@@ -71,7 +89,7 @@ function ascendantSign(date, lat, lng) {
   let asc = Math.atan2(-Math.cos(r), Math.sin(eps) * Math.tan(phi) + Math.cos(eps) * Math.sin(r)) * 180 / Math.PI;
   asc = norm360(asc);
   if (norm360(asc - ramcDeg) > 180) asc = norm360(asc + 180);
-  return signOf(asc);
+  return asc;
 }
 
 // Build SVG path for the lit portion of the moon disc.
@@ -86,17 +104,79 @@ function moonPath(elong, illum) {
   return `M ${cx} ${cy - r} A ${r} ${r} 0 0 ${outerSweep} ${cx} ${cy + r} A ${rx} ${r} 0 0 ${innerSweep} ${cx} ${cy - r} Z`;
 }
 
+const SIGN_GLYPHS = ["♈","♉","♊","♋","♌","♍","♎","♏","♐","♑","♒","♓"];
+const PLANETS = [
+  { glyph: "☉", body: Astronomy.Body.Sun },
+  { glyph: "☽", body: Astronomy.Body.Moon },
+  { glyph: "☿", body: Astronomy.Body.Mercury },
+  { glyph: "♀", body: Astronomy.Body.Venus },
+  { glyph: "♂", body: Astronomy.Body.Mars },
+  { glyph: "♃", body: Astronomy.Body.Jupiter },
+  { glyph: "♄", body: Astronomy.Body.Saturn },
+];
+
+function geoEclipticLon(body, date) {
+  if (body === Astronomy.Body.Moon) return Astronomy.EclipticGeoMoon(date).lon;
+  return Astronomy.Ecliptic(Astronomy.GeoVector(body, date, true)).elon;
+}
+
+// Wheel: ASC at 9 o'clock, zodiac runs counterclockwise.
+// Math angle for ecliptic longitude L given ASC asc: 180° + (L − asc).
+function wheelXY(lon, asc, r, cx = 110, cy = 110) {
+  const a = (180 + (lon - asc)) * Math.PI / 180;
+  return { x: cx + r * Math.cos(a), y: cy - r * Math.sin(a) };
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(name, attrs = {}, text) {
+  const el = document.createElementNS(SVG_NS, name);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  if (text != null) el.textContent = text;
+  return el;
+}
+
+function renderWheel(date, asc) {
+  const ticks   = document.getElementById("wheel-ticks");
+  const signs   = document.getElementById("wheel-signs");
+  const planets = document.getElementById("wheel-planets");
+  ticks.replaceChildren();
+  signs.replaceChildren();
+  planets.replaceChildren();
+
+  for (let i = 0; i < 12; i++) {
+    const p1 = wheelXY(i * 30, asc, 78);
+    const p2 = wheelXY(i * 30, asc, 92);
+    ticks.appendChild(svgEl("line", { class: "tick", x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }));
+    const c = wheelXY(i * 30 + 15, asc, 85);
+    signs.appendChild(svgEl("text", { class: "sign", x: c.x, y: c.y }, SIGN_GLYPHS[i]));
+  }
+
+  // Sort by wheel angle so we can offset clusters along the radial axis.
+  const placed = PLANETS
+    .map(p => ({ ...p, lon: geoEclipticLon(p.body, date) }))
+    .sort((a, b) => norm360(a.lon - asc) - norm360(b.lon - asc));
+  let cluster = 0, prev = null;
+  for (const p of placed) {
+    if (prev != null && norm360(p.lon - prev) < 10) cluster += 1; else cluster = 0;
+    const r = 63 - cluster * 7;
+    const pos = wheelXY(p.lon, asc, r);
+    planets.appendChild(svgEl("text", { class: "planet", x: pos.x, y: pos.y }, p.glyph));
+    prev = p.lon;
+  }
+}
+
 function render() {
   const now = new Date();
   const phase = moonPhase(now);
   const moon = moonSign(now);
-  const asc  = ascendantSign(now, LAT, LNG);
+  const ascDeg = ascendantDegree(now, LAT, LNG);
 
   document.querySelector("#moon .lit").setAttribute("d", moonPath(phase.elong, phase.illum));
+  renderWheel(now, ascDeg);
   document.getElementById("phase").textContent =
     `${phase.name} · ${(phase.illum * 100).toFixed(0)}% illuminated`;
   document.getElementById("moon-sign").textContent = `Moon in ${moon}`;
-  document.getElementById("asc").textContent = `${asc} rising`;
+  document.getElementById("asc").textContent = `${signOf(ascDeg)} rising`;
   document.getElementById("meta").textContent =
     `${now.toLocaleString()} · ${LAT.toFixed(2)}°N, ${Math.abs(LNG).toFixed(2)}°W`;
 }
