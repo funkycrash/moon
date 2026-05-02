@@ -17,6 +17,19 @@
     align-items: center; justify-content: center;
     text-align: center; padding: 2rem;
   }
+  #help { position: fixed; top: 1rem; right: 1rem; font-size: 0.75rem; z-index: 10; }
+  #help-trigger { cursor: help; opacity: 0.45; border-bottom: 1px dotted #555; padding-bottom: 0.5rem; }
+  #help:hover #help-trigger { opacity: 0.95; }
+  #help-panel {
+    display: none; position: absolute; top: 100%; right: 0;
+    width: 300px; background: #0a0a0a; border: 1px solid #2a2c33;
+    padding: 1rem 1.1rem; font-size: 0.78rem; line-height: 1.55;
+    text-align: left; color: #c2c2c2; letter-spacing: 0.01em;
+  }
+  #help:hover #help-panel { display: block; }
+  #help-panel p { margin: 0 0 0.6rem; }
+  #help-panel p:last-child { margin-bottom: 0; }
+  #help-panel .glyph { color: #f4efe2; }
   #moon { width: clamp(180px, 38vw, 320px); height: auto; display: block; }
   #moon .disc { fill: #15161a; stroke: #2a2c33; stroke-width: 0.5; }
   #moon .lit  { fill: #f4efe2; }
@@ -33,6 +46,22 @@
 </style>
 </head>
 <body>
+  <div id="help">
+    <span id="help-trigger">how to read the chart</span>
+    <div id="help-panel">
+      <p>A snapshot of the sky over Maui right now.</p>
+      <p>The outer ring shows the 12 zodiac signs. The wheel is rotated so the sign rising over the eastern horizon sits at 9 o'clock (<strong>ASC</strong>); the sign at the top of the sky — the highest point the Sun would reach — sits at 12 o'clock (<strong>MC</strong>).</p>
+      <p>Inside the ring are the seven classical bodies at their current positions in the zodiac:
+        <span class="glyph">☉</span> Sun ·
+        <span class="glyph">☽</span> Moon ·
+        <span class="glyph">☿</span> Mercury ·
+        <span class="glyph">♀</span> Venus ·
+        <span class="glyph">♂</span> Mars ·
+        <span class="glyph">♃</span> Jupiter ·
+        <span class="glyph">♄</span> Saturn.</p>
+      <p>Hover any glyph for its name and exact position.</p>
+    </div>
+  </div>
   <svg id="moon" viewBox="0 0 100 100" aria-label="moon phase">
     <circle class="disc" cx="50" cy="50" r="48"/>
     <path class="lit" d=""/>
@@ -106,14 +135,20 @@ function moonPath(elong, illum) {
 
 const SIGN_GLYPHS = ["♈","♉","♊","♋","♌","♍","♎","♏","♐","♑","♒","♓"];
 const PLANETS = [
-  { glyph: "☉", body: Astronomy.Body.Sun },
-  { glyph: "☽", body: Astronomy.Body.Moon },
-  { glyph: "☿", body: Astronomy.Body.Mercury },
-  { glyph: "♀", body: Astronomy.Body.Venus },
-  { glyph: "♂", body: Astronomy.Body.Mars },
-  { glyph: "♃", body: Astronomy.Body.Jupiter },
-  { glyph: "♄", body: Astronomy.Body.Saturn },
+  { name: "Sun",     glyph: "☉", body: Astronomy.Body.Sun },
+  { name: "Moon",    glyph: "☽", body: Astronomy.Body.Moon },
+  { name: "Mercury", glyph: "☿", body: Astronomy.Body.Mercury },
+  { name: "Venus",   glyph: "♀", body: Astronomy.Body.Venus },
+  { name: "Mars",    glyph: "♂", body: Astronomy.Body.Mars },
+  { name: "Jupiter", glyph: "♃", body: Astronomy.Body.Jupiter },
+  { name: "Saturn",  glyph: "♄", body: Astronomy.Body.Saturn },
 ];
+
+function fmtPosition(lon) {
+  const sign = SIGNS[Math.floor(norm360(lon) / 30)];
+  const deg = norm360(lon) % 30;
+  return `${sign} ${deg.toFixed(1)}°`;
+}
 
 function geoEclipticLon(body, date) {
   if (body === Astronomy.Body.Moon) return Astronomy.EclipticGeoMoon(date).lon;
@@ -131,7 +166,11 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 function svgEl(name, attrs = {}, text) {
   const el = document.createElementNS(SVG_NS, name);
   for (const k in attrs) el.setAttribute(k, attrs[k]);
-  if (text != null) el.textContent = text;
+  if (text != null) el.appendChild(document.createTextNode(text));
+  return el;
+}
+function withTooltip(el, label) {
+  el.appendChild(svgEl("title", {}, label));
   return el;
 }
 
@@ -148,7 +187,10 @@ function renderWheel(date, asc) {
     const p2 = wheelXY(i * 30, asc, 92);
     ticks.appendChild(svgEl("line", { class: "tick", x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }));
     const c = wheelXY(i * 30 + 15, asc, 85);
-    signs.appendChild(svgEl("text", { class: "sign", x: c.x, y: c.y }, SIGN_GLYPHS[i]));
+    signs.appendChild(withTooltip(
+      svgEl("text", { class: "sign", x: c.x, y: c.y }, SIGN_GLYPHS[i]),
+      SIGNS[i]
+    ));
   }
 
   // Sort by wheel angle so we can offset clusters along the radial axis.
@@ -160,7 +202,10 @@ function renderWheel(date, asc) {
     if (prev != null && norm360(p.lon - prev) < 10) cluster += 1; else cluster = 0;
     const r = 63 - cluster * 7;
     const pos = wheelXY(p.lon, asc, r);
-    planets.appendChild(svgEl("text", { class: "planet", x: pos.x, y: pos.y }, p.glyph));
+    planets.appendChild(withTooltip(
+      svgEl("text", { class: "planet", x: pos.x, y: pos.y }, p.glyph),
+      `${p.name} · ${fmtPosition(p.lon)}`
+    ));
     prev = p.lon;
   }
 }
