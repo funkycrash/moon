@@ -20,6 +20,13 @@
   #moon { width: clamp(180px, 38vw, 320px); height: auto; display: block; }
   #moon .disc { fill: #15161a; stroke: #2a2c33; stroke-width: 0.5; }
   #moon .lit  { fill: #f4efe2; }
+  #geometry { width: clamp(180px, 32vw, 260px); height: auto; display: block; margin-top: 1rem; }
+  #geometry .orbit { fill: none; stroke: #2a2c33; stroke-width: 0.4; stroke-dasharray: 1.2 1.4; }
+  #geometry .sun   { fill: #d4a84e; }
+  #geometry .earth { fill: #5b8d8a; }
+  #geometry .moon-base    { fill: #15161a; stroke: #2a2c33; stroke-width: 0.3; }
+  #geometry .moon-lit-half{ fill: #f4efe2; }
+  #geometry text   { fill: #555; font-size: 4px; font-family: inherit; }
   #phase { font-size: 1rem; opacity: 0.9; margin-top: 1.5rem; }
   #moon-sign, #asc { font-size: 1.4rem; margin-top: 0.75rem; letter-spacing: 0.02em; }
   #meta { font-size: 0.72rem; opacity: 0.4; margin-top: 2rem; }
@@ -29,6 +36,15 @@
   <svg id="moon" viewBox="0 0 100 100" aria-label="moon phase">
     <circle class="disc" cx="50" cy="50" r="48"/>
     <path class="lit" d=""/>
+  </svg>
+  <svg id="geometry" viewBox="0 0 120 60" aria-label="Sun, Earth, Moon — top-down">
+    <circle class="orbit" cx="40" cy="30" r="18"/>
+    <circle class="earth" cx="40" cy="30" r="2.4"/>
+    <circle class="sun" cx="112" cy="30" r="7"/>
+    <circle id="diagram-moon"     class="moon-base"     cx="58" cy="30" r="2.6"/>
+    <path   id="diagram-moon-lit" class="moon-lit-half" d=""/>
+    <text x="40" y="50" text-anchor="middle">Earth</text>
+    <text x="112" y="50" text-anchor="middle">Sun</text>
   </svg>
   <div id="phase">loading…</div>
   <div id="moon-sign"></div>
@@ -86,6 +102,22 @@ function moonPath(elong, illum) {
   return `M ${cx} ${cy - r} A ${r} ${r} 0 0 ${outerSweep} ${cx} ${cy + r} A ${rx} ${r} 0 0 ${innerSweep} ${cx} ${cy - r} Z`;
 }
 
+// Place moon on the orbit at the current sun-relative angle (elongation),
+// and render its lit hemisphere facing the Sun (right side of the diagram).
+function updateGeometry(elong) {
+  const earthCx = 40, earthCy = 30, orbitR = 18, moonR = 2.6;
+  const rad = elong * Math.PI / 180;
+  const mx = earthCx + orbitR * Math.cos(rad);
+  const my = earthCy - orbitR * Math.sin(rad);
+  const m = document.getElementById("diagram-moon");
+  m.setAttribute("cx", mx);
+  m.setAttribute("cy", my);
+  document.getElementById("diagram-moon-lit").setAttribute(
+    "d",
+    `M ${mx} ${my - moonR} A ${moonR} ${moonR} 0 0 1 ${mx} ${my + moonR} Z`
+  );
+}
+
 function render() {
   const now = new Date();
   const phase = moonPhase(now);
@@ -93,6 +125,7 @@ function render() {
   const asc  = ascendantSign(now, LAT, LNG);
 
   document.querySelector("#moon .lit").setAttribute("d", moonPath(phase.elong, phase.illum));
+  updateGeometry(phase.elong);
   document.getElementById("phase").textContent =
     `${phase.name} · ${(phase.illum * 100).toFixed(0)}% illuminated`;
   document.getElementById("moon-sign").textContent = `Moon in ${moon}`;
